@@ -1,12 +1,14 @@
-# Football Possession Challenge 2027
+# Spain Lesgo | More Than a Hack 2027
+
+The competition entry on this branch uses Bundesliga tracking to learn team possession and dead-ball states. The fitted model runs locally on the tactical ATD. See the [submission instructions and external benchmark](possession/README.md) to regenerate the CSV or repeat the external training.
 
 Shared exploration workspace for Salma, Khadija, and Omar for [More Than a Hack 2027](https://github.com/metrica-sports/more-than-a-hack-2027).
 
 This repository is the team's work area. The organisers' repository remains the source of truth for the challenge documentation, starter code, validator, evaluator, and public baseline. We do not modify or copy the organisers' repository here, and we never commit the licensed match data.
 
-## Phase 1 status
+## Earlier exploration
 
-We are currently doing exploration only. No model training, hand annotation, or final algorithm selection is part of this phase.
+The initial exploration below preceded development of the submitted algorithm.
 
 Phase 1 covers:
 
