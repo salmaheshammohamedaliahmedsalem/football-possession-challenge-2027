@@ -1,6 +1,6 @@
 # Spain Lesgo | More Than a Hack 2027
 
-The competition entry on this branch uses Bundesliga tracking to learn team possession and dead-ball states. The fitted model runs locally on the tactical ATD. See the [submission instructions and external benchmark](possession/README.md) to regenerate the CSV or repeat the external training.
+The temporal model on this branch learns possession changes and stoppages from Bundesliga and A-League tracking. It runs locally on the competition tactical ATD. See the [submission instructions and external benchmark](possession/README.md) to reproduce the CSV and the model comparison.
 
 Shared exploration workspace for Salma, Khadija, and Omar for [More Than a Hack 2027](https://github.com/metrica-sports/more-than-a-hack-2027).
 

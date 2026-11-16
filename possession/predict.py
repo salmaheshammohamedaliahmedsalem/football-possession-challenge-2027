@@ -10,6 +10,8 @@ from pathlib import Path
 import numpy as np
 
 from features import decode, geometry, tree_scores
+from temporal import load_temporal, temporal_scores
+import torch
 
 # Published tactical frame contract from the organizer's games.py, inclusive.
 FRAMES = 199319
@@ -57,15 +59,26 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     model_dir = Path(__file__).resolve().parent / "model"
-    with np.load(model_dir/"trees.npz") as archive:
-        model = dict(archive)
-    penalty = json.loads((model_dir/"decoder.json").read_text())["penalty"]
+    temporal_dir = model_dir.parent / "temporal_model"
+    choice = json.loads((temporal_dir/"choice.json").read_text())
+    mix, penalty = choice["mix"], choice["penalty"]
+    torch.set_num_threads(3)
+    if mix < 1:
+        with np.load(model_dir/"trees.npz") as archive:
+            trees = dict(archive)
+    if mix > 0:
+        network = load_temporal(temporal_dir/"temporal.npz")
     ball, players, teams = tracking(args.meta, args.tracking)
     labels = np.full(FRAMES, "X")
     for first, last in HALVES:
         samples = np.arange((first+4)//5, last//5+1)
         x = geometry(ball[samples], players[samples], teams, PITCH)
-        prediction = decode(tree_scores(model, x), penalty)
+        scores = np.zeros((len(x),3))
+        if mix < 1:
+            scores += (1-mix)*tree_scores(trees,x)
+        if mix > 0:
+            scores += mix*temporal_scores(network,x)
+        prediction = decode(scores, penalty)
         nearest = np.clip((np.arange(first, last+1)+2)//5 - samples[0], 0, len(samples)-1)
         labels[first:last+1] = np.array(list("HAD"))[prediction[nearest]]
     args.out.parent.mkdir(parents=True, exist_ok=True)

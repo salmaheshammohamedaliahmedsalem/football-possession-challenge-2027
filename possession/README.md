@@ -1,8 +1,10 @@
-# Team possession from tactical tracking
+# Reproduce Spain Lesgo's possession prediction
 
-## Generate the competition CSV
+The selected model is a dilated temporal convolutional network. It reads automatic tactical tracking on the local machine. The included weights and configuration reproduce the submitted CSV. The repository contains no challenge match assets or frame-level predictions.
 
-Use Python 3.14 and run from the repository root. The numeric tree parameters and decoder setting in `possession/model/` are sufficient for inference. The tactical XML maps track slots to sides and the TXT supplies positions. The paths can point to separate directories.
+## Inference
+
+Use Python 3.14.3 and run from the repository root. Set TACTICAL to the directory containing the two licensed ATD files, or pass their paths separately.
 
 ```sh
 python3 -m venv .venv
@@ -12,32 +14,39 @@ python possession/predict.py \
   --meta "$TACTICAL/BAR-ATH_tactical_atd.xml" \
   --tracking "$TACTICAL/BAR-ATH_tactical_atd.txt" \
   --out Spain_Lesgo.csv
+shasum -a 256 Spain_Lesgo.csv
 ```
 
-Set `TACTICAL` to the tactical data directory before running. The expected SHA-256 is `ed4e6e50e2822591e91205c0f6ea699004a2924f7fa85d4fede5dc2e1b8de605`. Check with `shasum -a 256 Spain_Lesgo.csv`. The organizer's format check runs with `python "$OFFICIAL/evaluation/validate_submission.py" Spain_Lesgo.csv`, where `OFFICIAL` is the local challenge repository and its evaluation dependencies are installed.
+Expected SHA-256: `dce62b97435cec7e5a007d4b2f8c99bc15b3091fff73bc518df539ea320524c3`. The organizer's format validator is `python official/evaluation/validate_submission.py Spain_Lesgo.csv` with the evaluation dependencies installed.
 
-## Reproduce the external experiment
+## Model
 
-The first two matches (J03WMX, J03WN1) train the trees. J03WOH selects the transition cost and smoothing window for the nearest-player comparator. J03WOY, J03WPY, J03WQQ and J03WR9 form the external test set. Splits keep whole games together. A second view of each half adds synthetic ball and player dropouts and position noise. Training additionally swaps team identities. Test corruption is deterministic and shared by both methods.
+We compute 33 tracking features at 5 Hz, including team distances to the ball, changes in contact evidence, ball speed, distance to pitch edges, and collective player motion. One binary validity channel accompanies each feature. Observations before and after a tracking gap help recover the last or next plausible owner. Five residual convolution blocks, with dilations of 1, 2, 4, 8 and 16, cover 12.6 seconds at the feature level. Averaging logits from both team orderings makes the home/away inference symmetric. A three-state Viterbi decoder penalizes each change by one logit unit. Each 25 Hz frame takes the nearest decoded state within its half; outside the published blocks the model writes X.
+
+The model learns when to retain control through a pass or deflection and when motion indicates a stoppage. A whistle, an off-camera turnover, and long gaps can give ambiguous evidence. No video or Smart Tagging is required. Organizer possession labels were excluded from training, tuning and model selection.
+
+## External training and selection
+
+Four DFL matches (J03WMX, J03WN1, J03WPY, J03WQQ) and two SkillCorner matches (1874553, 1886347) train the network. DFL includes clean and synthetically occluded views. SkillCorner uses detected ball and player positions only. The reference uses team possession from phases of play, fills gaps with the tracking provider's possession group, and assigns D when both are absent. Provider coverage and possession conventions introduce label uncertainty.
+
+Selection uses J03WOH and SkillCorner matches 1899585 and 1925299. The selection score gives the DFL match and the pair of A-League matches equal weight. We considered the existing trees, the temporal network and an equal-logit ensemble, with decoder settings fixed by external validation. Three separate SkillCorner matches form the final holdout. The promotion rule requires higher validation spellF1, higher mean holdout spellF1, and improvements on at least two of the three holdouts. The network alone with a switch penalty of 1 won. On the holdout its mean spellF1 / macroF1 were 0.636 / 0.911 versus 0.473 / 0.817 for the previous entry. Results are measured at 5 Hz and averaged equally by half and match. [Selection grid and per-match scores](temporal_model/comparison.json).
+
+## Repeat the experiment
+
+The scripts download pinned external datasets and cache features locally. Use a new cache directory for a clean run. The previous model weights in `possession/model/` are required only to repeat the comparison.
 
 ```sh
 git clone https://github.com/metrica-sports/more-than-a-hack-2027.git official
 git -C official checkout 3de6b60aeabd2475d95879a651d38b72bc4fba00
 python -m pip install -r possession/requirements-training.txt
-python possession/train_external.py --data /tmp/dfl-possession \
-  --metrics-dir official/evaluation --out possession/model
-python possession/benchmark.py --data /tmp/dfl-possession \
-  --metrics-dir official/evaluation --out possession/model/benchmark.json
+python possession/challenger.py \
+  --dfl /tmp/spain-dfl --broadcast /tmp/spain-aleague \
+  --cache /tmp/spain-features --metrics-dir official/evaluation \
+  --out possession/temporal_model
 ```
 
-The scripts fetch a pinned revision of the [IDSSE mirror](https://huggingface.co/datasets/pysport/idsse-data/tree/a715a38dfbaf5f58e431727c2b78d174101a703c). Allow approximately 3 GB for the seven matches. They use the organizer's metric implementation with external labels at 5 Hz. Each match contributes equally. Within a match each half contributes equally. The [held-out benchmark](model/benchmark.json) contains the per-match values for both methods and both tracking conditions. The [validation sweep](model/external_results.json) records the original parameter selection.
+## Credits
 
-## Model and limitations
+Bassek, Rein, Weber and Memmert (2025), *An integrated dataset of spatiotemporal and event data in elite soccer*. DFL / Sportec Solutions. [Dataset](https://doi.org/10.6084/m9.figshare.28196177) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We downsampled tracking, synthesized missing observations and trained on derived features.
 
-At 5 Hz, the classifier combines closest and second-closest teammate and opponent distances, contact evidence in the preceding and following second, ball speed, distance to pitch edges and collective player motion. Longer gaps retain information from the last and next observed ball. A three-state Viterbi decoder imposes a cost for changing state. Each tactical frame inherits the nearest 5 Hz decision in its half. Frames outside the organizer's two tracking blocks receive X. The model infers stoppages from motion and geometry. Short deflections, off-camera changes and stationary open play can be ambiguous. External and competition annotators can define control differently.
-
-## Data credit
-
-Manuel Bassek, Robert Rein, Hendrik Weber and Daniel Memmert (2025), *An integrated dataset of spatiotemporal and event data in elite soccer*. DFL / Sportec Solutions. [Dataset](https://doi.org/10.6084/m9.figshare.28196177) · [Data descriptor](https://doi.org/10.1038/s41597-025-04505-y) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Adaptations include downsampling, conversion into features, synthetic noise, and fitted tree parameters.
-
-Competition inputs are the organizer's licensed tactical tracking and published frame contract. This model's training and selection use external labels exclusively. The challenge video, public possession labels, prior competition scores, Smart Tagging, and manually created match annotations are unused by this pipeline.
+SkillCorner Open Data, Australian A-League. We used detected positions, possession groups and phases as described above. [Data and documentation](https://github.com/SkillCorner/opendata/tree/4340d274572876239c154c90bc507a9b3250a656) · [Repository license](SkillCorner-LICENSE.txt).
