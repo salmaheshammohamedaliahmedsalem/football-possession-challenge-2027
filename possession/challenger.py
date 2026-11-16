@@ -18,7 +18,7 @@ DFL_TRAIN = ("J03WMX", "J03WN1", "J03WPY", "J03WQQ")
 DFL_VALID = "J03WOH"
 
 
-def external(args, match):
+def external(args, match, feature_fn=geometry):
     cache = args.cache / (match+".npz")
     if not cache.exists():
         dfl = match.startswith("J")
@@ -28,17 +28,18 @@ def external(args, match):
         for half, (ball, players, teams, pitch, labels) in enumerate(halves):
             views = [(ball, players), corrupt(ball, players, rng)] if dfl else [(ball, players)]
             for v, (b, p) in enumerate(views):
-                arrays[f"x{half}{v}"] = geometry(b, p, teams, pitch)
+                arrays[f"x{half}{v}"] = feature_fn(b, p, teams, pitch)
                 arrays[f"y{half}{v}"] = labels
         np.savez_compressed(cache, **arrays)
     with np.load(cache) as saved:
         return [(saved[key], saved["y"+key[1:]]) for key in sorted(saved) if key.startswith("x")]
 
 
-def train(args):
-    rng = np.random.default_rng(4327)
-    torch.manual_seed(4327)
-    groups = [[sample for match in ids for sample in external(args, match)] for ids in (DFL_TRAIN, TRAIN)]
+def train(args, groups_of_ids=(DFL_TRAIN, TRAIN), feature_fn=geometry, seed=4327, steps=600,
+          filename="temporal.npz"):
+    rng = np.random.default_rng(seed)
+    torch.manual_seed(seed)
+    groups = [[sample for match in ids for sample in external(args, match, feature_fn)] for ids in groups_of_ids]
     values = np.concatenate([x[::5] for group in groups for x,_ in group])
     values = np.concatenate([values, swap(values)])
     lo, center, hi = np.nanquantile(values, [.1,.5,.9], axis=0).astype(np.float32)
@@ -54,7 +55,7 @@ def train(args):
         windows.append(group_rows)
     net = TemporalNetwork(2*len(center)).train()
     optim = torch.optim.AdamW(net.parameters(), lr=.0015, weight_decay=.005)
-    steps, batch, length = 600, 20, 192
+    batch, length = 20, 192
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optim, steps, eta_min=.0002)
     for step in range(steps):
         xs, ys = [], []
@@ -79,7 +80,7 @@ def train(args):
         scheduler.step()
         if (step+1)%150 == 0:
             print(f"Training step {step+1}/{steps}", flush=True)
-    np.savez_compressed(args.out/"temporal.npz", center=center, scale=scale,
+    np.savez_compressed(args.out/filename, center=center, scale=scale,
                         **{k:v.detach().cpu().numpy() for k,v in net.state_dict().items()})
 
 

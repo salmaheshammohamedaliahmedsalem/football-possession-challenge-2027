@@ -9,7 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from features import decode, geometry, tree_scores
+from features import decode
+from shape import shape_features
 from temporal import load_temporal, temporal_scores
 import torch
 
@@ -58,26 +59,23 @@ def main():
     parser.add_argument("--tracking", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    model_dir = Path(__file__).resolve().parent / "model"
-    temporal_dir = model_dir.parent / "temporal_model"
-    choice = json.loads((temporal_dir/"choice.json").read_text())
+    root = Path(__file__).resolve().parent
+    shape_dir = root / "shape_model"
+    choice = json.loads((shape_dir/"choice.json").read_text())
     mix, penalty = choice["mix"], choice["penalty"]
     torch.set_num_threads(3)
-    if mix < 1:
-        with np.load(model_dir/"trees.npz") as archive:
-            trees = dict(archive)
-    if mix > 0:
-        network = load_temporal(temporal_dir/"temporal.npz")
+    previous = load_temporal(root/"temporal_model"/"temporal.npz") if mix < 1 else None
+    models = [load_temporal(shape_dir/f"shape-{s}.npz") for s in (719,2029)] if mix > 0 else []
     ball, players, teams = tracking(args.meta, args.tracking)
     labels = np.full(FRAMES, "X")
     for first, last in HALVES:
         samples = np.arange((first+4)//5, last//5+1)
-        x = geometry(ball[samples], players[samples], teams, PITCH)
+        x = shape_features(ball[samples], players[samples], teams, PITCH)
         scores = np.zeros((len(x),3))
-        if mix < 1:
-            scores += (1-mix)*tree_scores(trees,x)
-        if mix > 0:
-            scores += mix*temporal_scores(network,x)
+        if previous is not None:
+            scores += (1-mix)*temporal_scores(previous,x[:,:33])
+        if models:
+            scores += mix*np.mean([temporal_scores(model,x) for model in models],axis=0)
         prediction = decode(scores, penalty)
         nearest = np.clip((np.arange(first, last+1)+2)//5 - samples[0], 0, len(samples)-1)
         labels[first:last+1] = np.array(list("HAD"))[prediction[nearest]]

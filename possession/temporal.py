@@ -33,6 +33,8 @@ def swap(x):
     perm = np.arange(x.shape[1])
     for h, a in ((0,2),(1,3),(9,10),(14,15),(19,20),(21,22),(23,24),(25,26),(28,29),(31,32)):
         perm[h], perm[a] = a, h
+    for h in range(33,x.shape[1],2):
+        perm[h], perm[h+1] = h+1, h
     return x[:, perm]
 
 
